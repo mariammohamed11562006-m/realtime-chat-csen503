@@ -2,9 +2,11 @@
 const http = require('node:http');
 const os = require('node:os');
 const { WebSocketServer } = require('ws');
-const { handleConnection } = require('./chat.js');
+const { createChat } = require('./chat.js');
 
-function start(port) {
+// `hooks` can replace the codec and store (see contracts.js); the defaults are used otherwise.
+function start(port, hooks) {
+  const { handleConnection } = createChat(hooks);
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('chat server running');

@@ -11,7 +11,7 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 - Phones open `http://<laptop-ip>:3000`. Windows Firewall must allow Node.js.
 
 ## Folders
-- `server/`: WebSocket server (currently echoes every message back to its sender)
+- `server/`: WebSocket server. Users log in with a name and messages are routed to the `to` user. `contracts.js` describes the two hooks other roles implement: the message codec (role 2) and the message store (role 4). `defaults.js` has simple built-in versions of both.
 - `client/`: phone web page (empty for now)
 - `tests/`: automated tests
 - `tools/`: load-test client and mock server (empty for now)

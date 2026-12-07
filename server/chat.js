@@ -1,65 +1,80 @@
 // Chat core: who is connected (the registry) and who receives which message.
-const clients = new Map(); // username -> socket
+// Text goes in and out through `codec`, and messages are kept through `store`
+// (both described in contracts.js).
+const { jsonCodec, memoryStore } = require('./defaults.js');
 
-function send(socket, obj) {
-  socket.send(JSON.stringify(obj));
-}
+function createChat({ codec = jsonCodec, store = memoryStore() } = {}) {
+  const clients = new Map(); // username -> socket
 
-// A name is already connected and someone logs in with it again. Usually it is the same
-// phone back from airplane mode while the server still thinks its old connection is
-// alive, so the newest login wins and the stale socket is dropped.
-function resolveDuplicate(oldSocket, newSocket) {
-  oldSocket.terminate(); // terminate, not close: a dead connection never answers a close handshake
-  return true;
-}
+  const send = (socket, obj) => socket.send(codec.encode(obj));
 
-function handleLogin(socket, msg, name) {
-  const wanted = msg.from;
-  if (typeof wanted !== 'string' || wanted === '') {
-    send(socket, { type: 'error', body: 'login needs a non-empty "from"' });
-    return name;
+  // A name is already connected and someone logs in with it again. Usually it is the same
+  // phone back from airplane mode while the server still thinks its old connection is
+  // alive, so the newest login wins and the stale socket is dropped.
+  function resolveDuplicate(oldSocket, newSocket) {
+    oldSocket.terminate(); // terminate, not close: a dead connection never answers a close handshake
+    return true;
   }
-  const old = clients.get(wanted);
-  if (old && old !== socket && !resolveDuplicate(old, socket)) {
-    send(socket, { type: 'error', body: 'name already connected' });
-    return name;
-  }
-  clients.set(wanted, socket);
-  send(socket, { type: 'ack', ackId: msg.id }); // tells the client the login worked
-  return wanted;
-}
 
-function handleMsg(socket, msg, raw, name) {
-  if (!name) return send(socket, { type: 'error', body: 'login first' });
-  if (msg.from !== name) return send(socket, { type: 'error', body: '"from" must be your own name' });
-  const target = clients.get(msg.to);
-  if (!target) return send(socket, { type: 'error', body: `${msg.to} is not online` });
-  target.send(raw); // forward the text exactly as received, never re-built
-}
-
-function handleConnection(socket) {
-  let name = null; // set once this socket has logged in
-
-  socket.on('message', (data) => {
-    const raw = data.toString();
-    let msg;
-    try {
-      msg = JSON.parse(raw);
-    } catch {
-      return send(socket, { type: 'error', body: 'not valid JSON' });
+  // Messages sent while `name` was offline are delivered now, oldest first.
+  function deliverPending(name, socket) {
+    for (const m of store.undelivered(name)) {
+      send(socket, m);
+      store.markDelivered(m.id);
     }
-    if (msg.type === 'login') name = handleLogin(socket, msg, name);
-    else if (msg.type === 'msg') handleMsg(socket, msg, raw, name);
-    else send(socket, { type: 'error', body: `unknown type: ${msg.type}` });
-  });
+  }
 
-  socket.on('error', (err) => console.error('socket error:', err.message));
+  function handleLogin(socket, msg, name) {
+    const wanted = msg.from;
+    if (typeof wanted !== 'string' || wanted === '') {
+      send(socket, { type: 'error', body: 'login needs a non-empty "from"' });
+      return name;
+    }
+    const old = clients.get(wanted);
+    if (old && old !== socket && !resolveDuplicate(old, socket)) {
+      send(socket, { type: 'error', body: 'name already connected' });
+      return name;
+    }
+    clients.set(wanted, socket);
+    send(socket, { type: 'ack', ackId: msg.id }); // tells the client the login worked
+    deliverPending(wanted, socket);
+    return wanted;
+  }
 
-  socket.on('close', () => {
-    // Only remove our own entry: a newer socket may have taken the name already.
-    if (name && clients.get(name) === socket) clients.delete(name);
-    console.log('client disconnected');
-  });
+  function handleMsg(socket, msg, name) {
+    if (!name) return send(socket, { type: 'error', body: 'login first' });
+    if (msg.from !== name) return send(socket, { type: 'error', body: '"from" must be your own name' });
+    if (typeof msg.id !== 'string' || msg.id === '') return send(socket, { type: 'error', body: 'msg needs an id' });
+    const target = clients.get(msg.to);
+    if (!store.save(msg, Boolean(target))) return; // id already seen: a resend, deliver nothing twice
+    if (target) send(target, msg); // offline: it stays in the store until they log in
+  }
+
+  function handleConnection(socket) {
+    let name = null; // set once this socket has logged in
+
+    socket.on('message', (data) => {
+      let msg;
+      try {
+        msg = codec.decode(data.toString());
+      } catch {
+        return send(socket, { type: 'error', body: 'could not decode message' });
+      }
+      if (msg.type === 'login') name = handleLogin(socket, msg, name);
+      else if (msg.type === 'msg') handleMsg(socket, msg, name);
+      else send(socket, { type: 'error', body: `unknown type: ${msg.type}` });
+    });
+
+    socket.on('error', (err) => console.error('socket error:', err.message));
+
+    socket.on('close', () => {
+      // Only remove our own entry: a newer socket may have taken the name already.
+      if (name && clients.get(name) === socket) clients.delete(name);
+      console.log('client disconnected');
+    });
+  }
+
+  return { handleConnection };
 }
 
-module.exports = { handleConnection };
+module.exports = { createChat };
