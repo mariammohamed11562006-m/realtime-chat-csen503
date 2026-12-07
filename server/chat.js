@@ -1,0 +1,65 @@
+// Chat core: who is connected (the registry) and who receives which message.
+const clients = new Map(); // username -> socket
+
+function send(socket, obj) {
+  socket.send(JSON.stringify(obj));
+}
+
+// A name is already connected and someone logs in with it again. Usually it is the same
+// phone back from airplane mode while the server still thinks its old connection is
+// alive, so the newest login wins and the stale socket is dropped.
+function resolveDuplicate(oldSocket, newSocket) {
+  oldSocket.terminate(); // terminate, not close: a dead connection never answers a close handshake
+  return true;
+}
+
+function handleLogin(socket, msg, name) {
+  const wanted = msg.from;
+  if (typeof wanted !== 'string' || wanted === '') {
+    send(socket, { type: 'error', body: 'login needs a non-empty "from"' });
+    return name;
+  }
+  const old = clients.get(wanted);
+  if (old && old !== socket && !resolveDuplicate(old, socket)) {
+    send(socket, { type: 'error', body: 'name already connected' });
+    return name;
+  }
+  clients.set(wanted, socket);
+  send(socket, { type: 'ack', ackId: msg.id }); // tells the client the login worked
+  return wanted;
+}
+
+function handleMsg(socket, msg, raw, name) {
+  if (!name) return send(socket, { type: 'error', body: 'login first' });
+  if (msg.from !== name) return send(socket, { type: 'error', body: '"from" must be your own name' });
+  const target = clients.get(msg.to);
+  if (!target) return send(socket, { type: 'error', body: `${msg.to} is not online` });
+  target.send(raw); // forward the text exactly as received, never re-built
+}
+
+function handleConnection(socket) {
+  let name = null; // set once this socket has logged in
+
+  socket.on('message', (data) => {
+    const raw = data.toString();
+    let msg;
+    try {
+      msg = JSON.parse(raw);
+    } catch {
+      return send(socket, { type: 'error', body: 'not valid JSON' });
+    }
+    if (msg.type === 'login') name = handleLogin(socket, msg, name);
+    else if (msg.type === 'msg') handleMsg(socket, msg, raw, name);
+    else send(socket, { type: 'error', body: `unknown type: ${msg.type}` });
+  });
+
+  socket.on('error', (err) => console.error('socket error:', err.message));
+
+  socket.on('close', () => {
+    // Only remove our own entry: a newer socket may have taken the name already.
+    if (name && clients.get(name) === socket) clients.delete(name);
+    console.log('client disconnected');
+  });
+}
+
+module.exports = { handleConnection };

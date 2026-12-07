@@ -2,6 +2,7 @@
 const http = require('node:http');
 const os = require('node:os');
 const { WebSocketServer } = require('ws');
+const { handleConnection } = require('./chat.js');
 
 function start(port) {
   const server = http.createServer((req, res) => {
@@ -11,12 +12,7 @@ function start(port) {
 
   const wss = new WebSocketServer({ server });
 
-  wss.on('connection', (socket) => {
-    // Each connection has its own handlers, so one bad client cannot affect the others.
-    socket.on('message', (data) => socket.send(data.toString())); // echo, for now
-    socket.on('error', (err) => console.error('socket error:', err.message));
-    socket.on('close', () => console.log('client disconnected'));
-  });
+  wss.on('connection', handleConnection);
 
   return new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve(server)));
 }
