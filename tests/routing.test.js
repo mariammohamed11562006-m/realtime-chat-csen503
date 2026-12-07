@@ -23,8 +23,8 @@ function connect(port, name) {
   });
 }
 
-async function setup(names) {
-  const server = await start(0); // port 0 = let the OS pick a free port
+async function setup(names, hooks) {
+  const server = await start(0, hooks); // port 0 = let the OS pick a free port
   const port = server.address().port;
   const clients = {};
   for (const n of names) clients[n] = await connect(port, n);
@@ -51,19 +51,51 @@ test('delivers only to the recipient, exactly as typed, in order', async () => {
   close();
 });
 
-test('a killed client does not disturb the others', async () => {
+test('a killed client does not disturb the others, and gets missed messages on return', async () => {
   const { clients: { a, b, c }, close } = await setup(['a', 'b', 'c']);
+  const port = Number(new URL(b.ws.url).port);
 
   b.ws.terminate(); // abrupt close, like closing a browser tab
   await pause(100);
 
-  a.ws.send(msg('a', 'b', '1', 'to the dead one'));
-  await pause(100);
-  assert.strictEqual(JSON.parse(a.inbox[0]).type, 'error'); // b is not online
-
+  a.ws.send(msg('a', 'b', '1', 'sent while b was away'));
   a.ws.send(msg('a', 'c', '2', 'still works'));
   await pause(100);
+  assert.strictEqual(a.inbox.length, 0); // no error: the message is kept for b
   assert.strictEqual(JSON.parse(c.inbox[0]).body, 'still works');
+
+  const b2 = await connect(port, 'b'); // b is back
+  await pause(100);
+  assert.deepStrictEqual(b2.inbox.map((m) => JSON.parse(m).body), ['sent while b was away']);
+  b2.ws.terminate();
+  close();
+});
+
+test('a message id seen twice is delivered once', async () => {
+  const { clients: { a, b }, close } = await setup(['a', 'b']);
+  const m = msg('a', 'b', 'same-id', 'hello');
+  a.ws.send(m);
+  a.ws.send(m); // a resend, as the reliability rule allows
+  await pause(100);
+  assert.strictEqual(b.inbox.length, 1);
+  close();
+});
+
+test('the codec and store hooks are called through their contracts', async () => {
+  const saved = [];
+  const store = {
+    save: (m, delivered) => (saved.push([m.id, delivered]), true),
+    history: () => [],
+    undelivered: () => [],
+    markDelivered: () => {},
+  };
+  const codec = { encode: (m) => JSON.stringify(m), decode: (t) => ({ ...JSON.parse(t), via: 'fake codec' }) };
+  const { clients: { a, b }, close } = await setup(['a', 'b'], { store, codec });
+
+  a.ws.send(msg('a', 'b', 'h1', 'hi'));
+  await pause(100);
+  assert.deepStrictEqual(saved, [['h1', true]]); // the fake store saw it
+  assert.strictEqual(JSON.parse(b.inbox[0]).via, 'fake codec'); // the fake codec decoded it
   close();
 });
 
