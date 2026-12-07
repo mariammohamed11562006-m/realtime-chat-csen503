@@ -1,0 +1,8 @@
+# Libraries: rebuilt from package.json with `npm install`
+node_modules/
+
+# Local database files (each laptop has its own)
+data/
+
+# Secrets
+.env
