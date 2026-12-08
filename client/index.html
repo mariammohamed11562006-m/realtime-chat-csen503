@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong id="whoami">Chat</strong>
+    <span id="status" class="offline">offline</span>
+  </header>
+
+  <section id="login">
+    <h1>Log in</h1>
+    <input id="name" placeholder="Your name" autocomplete="off">
+    <button id="loginBtn">Log in</button>
+  </section>
+
+  <main id="app" hidden>
+    <nav id="chats"></nav>
+    <div id="newChat">
+      <input id="peer" placeholder="Chat with (name)" autocomplete="off">
+      <button id="openBtn">Open</button>
+    </div>
+    <div id="log"></div>
+    <div id="composer">
+      <textarea id="text" rows="2" placeholder="Type a message (Shift+Enter = new line)"></textarea>
+      <button id="send">Send</button>
+    </div>
+    <button id="burst" class="small">Test: send 50 numbered messages</button>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

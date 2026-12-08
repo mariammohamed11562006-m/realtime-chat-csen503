@@ -1,0 +1,241 @@
+'use strict';
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+
+function uuid() {
+  // crypto.randomUUID needs a secure context; fall back for plain http://192.168.x.x
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+// Codec: the only place that knows the wire format (swap here for protocol 2).
+const codec = {
+  encode: (msg) => JSON.stringify(msg),
+  decode: (data) => JSON.parse(data),
+};
+
+function serverUrl() {
+  const override = new URLSearchParams(location.search).get('server');
+  if (override) return override;
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
+    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  }
+  return 'ws://localhost:3001'; // opened from file:// -> mock server
+}
+
+// ---------- state (saved in localStorage, one copy per user name) ----------
+// state = { convs: {peer: [msg...]}, unread: {peer: n}, seen: {id: true}, current: peer|null }
+// our own msgs carry status: 'pending' (no ack yet) or 'sent' (acked)
+let me = null;
+let state = null;
+
+function storeKey(name) { return 'chat-state-v1:' + name; }
+
+function loadState(name) {
+  try {
+    const s = JSON.parse(localStorage.getItem(storeKey(name)));
+    if (s && s.convs) return s;
+  } catch (e) { /* ignore */ }
+  return { convs: {}, unread: {}, seen: {}, current: null };
+}
+
+function save() {
+  try { localStorage.setItem(storeKey(me), JSON.stringify(state)); } catch (e) { /* ignore */ }
+}
+
+// ---------- rendering ----------
+function setStatus(online, text) {
+  const el = $('status');
+  el.textContent = text;
+  el.className = online ? 'online' : 'offline';
+}
+
+function renderChats() {
+  const nav = $('chats');
+  nav.textContent = '';
+  for (const peer of Object.keys(state.convs)) {
+    const b = document.createElement('button');
+    b.textContent = peer;
+    if (peer === state.current) b.className = 'active';
+    const n = state.unread[peer] || 0;
+    if (n > 0) {
+      const u = document.createElement('span');
+      u.className = 'unread';
+      u.textContent = n;
+      b.appendChild(u);
+    }
+    b.onclick = () => openChat(peer);
+    nav.appendChild(b);
+  }
+}
+
+function renderLog() {
+  const log = $('log');
+  log.textContent = '';
+  const list = state.convs[state.current] || [];
+  for (const m of list) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + (m.from === me ? 'me' : 'them');
+    div.appendChild(document.createTextNode(m.body)); // text only, never HTML
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    const time = new Date(m.ts).toLocaleTimeString();
+    meta.textContent = m.from === me ? `${time} ${m.status === 'sent' ? '✓' : '⏳'}` : `${m.from} ${time}`;
+    div.appendChild(meta);
+    log.appendChild(div);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function sysLine(text) {
+  const d = document.createElement('div');
+  d.className = 'sys';
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function openChat(peer) {
+  peer = peer.trim();
+  if (!peer) return;
+  if (!state.convs[peer]) state.convs[peer] = [];
+  state.current = peer;
+  state.unread[peer] = 0;
+  save();
+  renderChats();
+  renderLog();
+}
+
+// ---------- connection ----------
+let socket = null;
+let retry = 0;
+let reconnectTimer = null;
+const lastSent = {}; // id -> time we last sent it (memory only)
+
+function isOpen() { return socket && socket.readyState === WebSocket.OPEN; }
+
+function sendFrame(obj) {
+  if (isOpen()) socket.send(codec.encode(obj));
+}
+
+function connect() {
+  clearTimeout(reconnectTimer);
+  setStatus(false, 'connecting…');
+  const s = new WebSocket(serverUrl());
+  socket = s;
+  s.onopen = () => {
+    if (socket !== s) return;
+    retry = 0;
+    setStatus(true, 'online');
+    sendFrame({ type: 'login', id: 'login-' + me, from: me, ts: Date.now() });
+    flush(true);
+  };
+  s.onmessage = (e) => onFrame(e.data);
+  s.onclose = () => {
+    if (socket !== s) return;
+    socket = null;
+    setStatus(false, 'offline – reconnecting…');
+    const delay = Math.min(500 * 2 ** retry, 8000);
+    retry++;
+    reconnectTimer = setTimeout(connect, delay);
+  };
+  s.onerror = () => { /* onclose follows */ };
+}
+
+// send every message that has no ack yet (all of them if force, else only the stale ones)
+function flush(force) {
+  if (!isOpen()) return;
+  const pending = [];
+  for (const list of Object.values(state.convs)) {
+    for (const m of list) if (m.from === me && m.status === 'pending') pending.push(m);
+  }
+  pending.sort((a, b) => a.ts - b.ts);
+  const now = Date.now();
+  for (const m of pending) {
+    if (!force && lastSent[m.id] && now - lastSent[m.id] < 4000) continue;
+    lastSent[m.id] = now;
+    sendFrame({ type: 'msg', id: m.id, from: m.from, to: m.to, ts: m.ts, body: m.body });
+  }
+}
+
+function onFrame(data) {
+  let m;
+  try { m = codec.decode(data); } catch (e) { return; }
+  if (!m || typeof m !== 'object') return;
+
+  if (m.type === 'ack') {
+    for (const list of Object.values(state.convs)) {
+      const mine = list.find((x) => x.id === m.ackId);
+      if (mine) mine.status = 'sent';
+    }
+    delete lastSent[m.ackId];
+    save();
+    renderLog();
+  } else if (m.type === 'msg') {
+    // always (re)ack, even if we have seen it before
+    sendFrame({ type: 'ack', id: uuid(), from: me, to: m.from, ts: Date.now(), ackId: m.id });
+    if (state.seen[m.id]) return;
+    state.seen[m.id] = true;
+    const peer = m.from;
+    if (!state.convs[peer]) state.convs[peer] = [];
+    state.convs[peer].push({ id: m.id, from: m.from, to: m.to, ts: m.ts, body: String(m.body) });
+    if (peer === state.current) renderLog();
+    else state.unread[peer] = (state.unread[peer] || 0) + 1;
+    save();
+    renderChats();
+  } else if (m.type === 'error') {
+    sysLine('error: ' + (m.body || m.message || JSON.stringify(m)));
+  }
+}
+
+// ---------- sending ----------
+function sendMessage(body) {
+  if (!state.current) { sysLine('Open a chat first (type a name above).'); return; }
+  const m = { id: uuid(), from: me, to: state.current, ts: Date.now(), body, status: 'pending' };
+  state.convs[state.current].push(m);
+  save();
+  renderLog();
+  flush(false);
+}
+
+function onSendClick() {
+  const box = $('text');
+  if (box.value.trim() === '') return;
+  sendMessage(box.value); // raw text, exactly as typed
+  box.value = '';
+  box.focus();
+}
+
+// ---------- start ----------
+function startApp(name) {
+  me = name;
+  state = loadState(me);
+  try { localStorage.setItem('chat-me', me); } catch (e) { /* ignore */ }
+  $('login').hidden = true;
+  $('app').hidden = false;
+  $('whoami').textContent = me;
+  renderChats();
+  if (state.current) openChat(state.current);
+  connect();
+  setInterval(() => flush(false), 2000); // retry unacked msgs (half-dead sockets)
+}
+
+$('loginBtn').onclick = () => { const n = $('name').value.trim(); if (n) startApp(n); };
+$('name').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
+$('openBtn').onclick = () => { openChat($('peer').value); $('peer').value = ''; };
+$('peer').onkeydown = (e) => { if (e.key === 'Enter') $('openBtn').click(); };
+$('send').onclick = onSendClick;
+$('text').onkeydown = (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSendClick(); }
+};
+$('burst').onclick = () => { for (let i = 1; i <= 50; i++) sendMessage('msg ' + i); };
+window.addEventListener('online', () => { if (!isOpen()) connect(); });
+
+let saved = null;
+try { saved = localStorage.getItem('chat-me'); } catch (e) { /* ignore */ }
+if (saved) $('name').value = saved;
