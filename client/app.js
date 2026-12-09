@@ -33,6 +33,7 @@ function serverUrl() {
 // our own msgs carry status: 'pending' (no ack yet) or 'sent' (acked)
 let me = null;
 let state = null;
+let cipher = null; // {encrypt, decrypt} when "Encrypt messages" is on, otherwise null
 
 function storeKey(name) { return 'chat-state-v1:' + name; }
 
@@ -159,7 +160,8 @@ function flush(force) {
   for (const m of pending) {
     if (!force && lastSent[m.id] && now - lastSent[m.id] < 4000) continue;
     lastSent[m.id] = now;
-    sendFrame({ type: 'msg', id: m.id, from: m.from, to: m.to, ts: m.ts, body: m.body });
+    // plaintext stays on this phone; with encryption on the body is ciphertext (new IV, same id)
+    sendFrame({ type: 'msg', id: m.id, from: m.from, to: m.to, ts: m.ts, body: cipher ? cipher.encrypt(m.body) : m.body });
   }
 }
 
@@ -183,7 +185,11 @@ function onFrame(data) {
     state.seen[m.id] = true;
     const peer = m.from;
     if (!state.convs[peer]) state.convs[peer] = [];
-    state.convs[peer].push({ id: m.id, from: m.from, to: m.to, ts: m.ts, body: String(m.body) });
+    let body = String(m.body);
+    if (cipher) {
+      try { body = cipher.decrypt(body); } catch (e) { body = '[cannot decrypt]'; }
+    }
+    state.convs[peer].push({ id: m.id, from: m.from, to: m.to, ts: m.ts, body });
     if (peer === state.current) renderLog();
     else state.unread[peer] = (state.unread[peer] || 0) + 1;
     save();
@@ -212,20 +218,44 @@ function onSendClick() {
 }
 
 // ---------- start ----------
-function startApp(name) {
+function startApp(name, nextCipher) {
   me = name;
+  cipher = nextCipher;
   state = loadState(me);
   try { localStorage.setItem('chat-me', me); } catch (e) { /* ignore */ }
   $('login').hidden = true;
   $('app').hidden = false;
-  $('whoami').textContent = me;
+  $('whoami').textContent = me + (cipher ? ' 🔒' : '');
   renderChats();
   if (state.current) openChat(state.current);
   connect();
   setInterval(() => flush(false), 2000); // retry unacked msgs (half-dead sockets)
 }
 
-$('loginBtn').onclick = () => { const n = $('name').value.trim(); if (n) startApp(n); };
+async function onLogin() {
+  const n = $('name').value.trim();
+  if (!n) return;
+  let c = null;
+  if ($('encrypt').checked) {
+    const pass = $('pass').value;
+    if (pass === '') { $('loginMsg').textContent = 'Type the shared passphrase.'; return; }
+    $('loginBtn').disabled = true;
+    $('loginMsg').textContent = 'Deriving key…';
+    try {
+      const { makeCrypto } = await import('./e2e.js'); // loaded only when encryption is on
+      c = await makeCrypto(pass);
+    } catch (e) {
+      $('loginMsg').textContent = 'Encryption could not start: ' + e.message;
+      $('loginBtn').disabled = false;
+      return;
+    }
+  }
+  try { localStorage.setItem('chat-encrypt', $('encrypt').checked ? '1' : '0'); } catch (e) { /* ignore */ }
+  startApp(n, c);
+}
+$('loginBtn').onclick = onLogin;
+$('pass').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
+$('encrypt').onchange = () => { $('pass').hidden = !$('encrypt').checked; };
 $('name').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
 $('openBtn').onclick = () => { openChat($('peer').value); $('peer').value = ''; };
 $('peer').onkeydown = (e) => { if (e.key === 'Enter') $('openBtn').click(); };
@@ -239,3 +269,6 @@ window.addEventListener('online', () => { if (!isOpen()) connect(); });
 let saved = null;
 try { saved = localStorage.getItem('chat-me'); } catch (e) { /* ignore */ }
 if (saved) $('name').value = saved;
+try {
+  if (localStorage.getItem('chat-encrypt') === '1') { $('encrypt').checked = true; $('pass').hidden = false; }
+} catch (e) { /* ignore */ }
