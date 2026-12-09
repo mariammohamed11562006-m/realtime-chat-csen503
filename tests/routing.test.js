@@ -46,7 +46,9 @@ test('delivers only to the recipient, exactly as typed, in order', async () => {
   assert.strictEqual(b.inbox[0], tricky); // byte for byte
   assert.deepStrictEqual(b.inbox.slice(1).map((m) => JSON.parse(m).body), ['1', '2', '3', '4', '5']);
   assert.strictEqual(b.inbox.length, 6); // none merged or split
-  assert.strictEqual(a.inbox.length, 0); // sender gets nothing back
+  const acks = a.inbox.map((m) => JSON.parse(m));
+  assert.ok(acks.every((m) => m.type === 'ack')); // the sender only gets acks back
+  assert.deepStrictEqual(acks.map((m) => m.ackId), ['x', 'n1', 'n2', 'n3', 'n4', 'n5']);
   assert.strictEqual(c.inbox.length, 0); // silent bystander gets nothing
   close();
 });
@@ -61,7 +63,7 @@ test('a killed client does not disturb the others, and gets missed messages on r
   a.ws.send(msg('a', 'b', '1', 'sent while b was away'));
   a.ws.send(msg('a', 'c', '2', 'still works'));
   await pause(100);
-  assert.strictEqual(a.inbox.length, 0); // no error: the message is kept for b
+  assert.deepStrictEqual(a.inbox.map((m) => JSON.parse(m).type), ['ack', 'ack']); // acked, no error: kept for b
   assert.strictEqual(JSON.parse(c.inbox[0]).body, 'still works');
 
   const b2 = await connect(port, 'b'); // b is back
@@ -78,6 +80,7 @@ test('a message id seen twice is delivered once', async () => {
   a.ws.send(m); // a resend, as the reliability rule allows
   await pause(100);
   assert.strictEqual(b.inbox.length, 1);
+  assert.deepStrictEqual(a.inbox.map((x) => JSON.parse(x).ackId), ['same-id', 'same-id']); // acked both times
   close();
 });
 

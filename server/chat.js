@@ -47,7 +47,11 @@ function createChat({ codec = jsonCodec, store = memoryStore(), onMessage = () =
     if (msg.from !== name) return send(socket, { type: 'error', body: '"from" must be your own name' });
     if (typeof msg.id !== 'string' || msg.id === '') return send(socket, { type: 'error', body: 'msg needs an id' });
     const target = clients.get(msg.to);
-    if (!store.save(msg, Boolean(target))) return; // id already seen: a resend, deliver nothing twice
+    const isNew = store.save(msg, Boolean(target));
+    // The ack means "the server has stored it". It is sent for a resend too, so a client
+    // whose first ack was lost can stop retrying.
+    send(socket, { type: 'ack', ackId: msg.id });
+    if (!isNew) return; // id already seen: a resend, deliver nothing twice
     onMessage();
     if (target) send(target, msg); // offline: it stays in the store until they log in
   }
