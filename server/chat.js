@@ -4,7 +4,11 @@
 const { jsonCodec, memoryStore } = require('./defaults.js');
 
 // `onMessage` is called once for every new message accepted (used for the metrics).
-function createChat({ codec = jsonCodec, store = memoryStore(), onMessage = () => {} } = {}) {
+// `log` receives one line per frame the server receives, exactly as it arrived on the wire.
+// It is off by default; start the server with LOG_MESSAGES=1 to print them (used in the
+// encryption demo to show that the server only ever sees ciphertext).
+const logToConsole = process.env.LOG_MESSAGES === '1' ? console.log : () => {};
+function createChat({ codec = jsonCodec, store = memoryStore(), onMessage = () => {}, log = logToConsole } = {}) {
   const clients = new Map(); // username -> socket
 
   const send = (socket, obj) => socket.send(codec.encode(obj));
@@ -60,9 +64,11 @@ function createChat({ codec = jsonCodec, store = memoryStore(), onMessage = () =
     let name = null; // set once this socket has logged in
 
     socket.on('message', (data) => {
+      const raw = data.toString();
+      log(`[${new Date().toISOString()}] received: ${raw}`);
       let msg;
       try {
-        msg = codec.decode(data.toString());
+        msg = codec.decode(raw);
       } catch {
         return send(socket, { type: 'error', body: 'could not decode message' });
       }

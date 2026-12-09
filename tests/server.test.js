@@ -65,6 +65,21 @@ test('a silent client is dropped by the heartbeat, others stay connected', async
   server.close();
 });
 
+test('the log switch prints each received frame exactly as it arrived', async () => {
+  const lines = [];
+  const server = await start(0, { log: (line) => lines.push(line) });
+  const port = server.address().port;
+  const a = await connect(port, 'a');
+  const b = await connect(port, 'b');
+
+  const frame = JSON.stringify({ type: 'msg', id: 'e1', from: 'a', to: 'b', ts: 1, body: 'U2FsdGVkX19hYmNkZWY=' });
+  a.ws.send(frame);
+  await pause(100);
+  assert.ok(lines.some((l) => l.endsWith(`received: ${frame}`))); // the ciphertext body, untouched
+  for (const x of [a, b]) x.ws.terminate();
+  server.close();
+});
+
 test('a store that throws does not crash the server or other clients', async () => {
   const store = {
     save: () => { throw new Error('boom'); },

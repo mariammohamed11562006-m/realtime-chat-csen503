@@ -10,6 +10,7 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 - `npm test`
 - Phones open `http://<laptop-ip>:3000`. Windows Firewall must allow Node.js.
 - Live server metrics (active connections, messages per second, totals): `http://<laptop-ip>:3000/metrics`
+- Print every frame the server receives, as it arrives (for the encryption demo): PowerShell `$env:LOG_MESSAGES="1"; npm start`
 
 ## Folders
 - `server/`: WebSocket server. Users log in with a name and messages are routed to the `to` user. `contracts.js` describes the two hooks other roles implement: the message codec (role 2) and the message store (role 4). `defaults.js` has simple built-in versions of both. `heartbeat.js` pings every client every 5 s and drops any that stay silent (a phone in airplane mode is dropped within about 10 s). `metrics.js` produces the live statistics.
