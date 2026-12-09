@@ -5,6 +5,7 @@ const { WebSocketServer } = require('ws');
 const { createChat } = require('./chat.js');
 const { startHeartbeat } = require('./heartbeat.js');
 const { createMetrics, metricsPage } = require('./metrics.js');
+const { serveStatic } = require('./static.js');
 
 // `hooks` can replace the codec and store (see contracts.js); the defaults are used otherwise.
 // `heartbeatMs` is how often silent clients are checked (5 s drops a dead phone within about 10 s).
@@ -22,8 +23,7 @@ function start(port, hooks, heartbeatMs = 5000) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(metricsPage);
     } else {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('chat server running');
+      serveStatic(req, res); // the phone page: everything inside client/
     }
   });
 
