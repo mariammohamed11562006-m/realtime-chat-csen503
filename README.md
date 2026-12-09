@@ -8,6 +8,7 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 - `npm install` (downloads the libraries listed in `package.json`)
 - `npm start` (server listens on port 3000 and prints the laptop's address)
 - `npm test`
+- Scalability benchmark (latency and throughput with 1 to 32 clients, about 2 minutes): `node tools/scalability-bench.js`. Results and method: `docs/scalability.md`.
 - Phones open `http://<laptop-ip>:3000`. Windows Firewall must allow Node.js.
 - Live server metrics (active connections, messages per second, totals): `http://<laptop-ip>:3000/metrics`
 - Print every frame the server receives, as it arrives (for the encryption demo): PowerShell `$env:LOG_MESSAGES="1"; npm start`
