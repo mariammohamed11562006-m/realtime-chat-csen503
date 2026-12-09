@@ -3,7 +3,8 @@
 // (both described in contracts.js).
 const { jsonCodec, memoryStore } = require('./defaults.js');
 
-function createChat({ codec = jsonCodec, store = memoryStore() } = {}) {
+// `onMessage` is called once for every new message accepted (used for the metrics).
+function createChat({ codec = jsonCodec, store = memoryStore(), onMessage = () => {} } = {}) {
   const clients = new Map(); // username -> socket
 
   const send = (socket, obj) => socket.send(codec.encode(obj));
@@ -47,6 +48,7 @@ function createChat({ codec = jsonCodec, store = memoryStore() } = {}) {
     if (typeof msg.id !== 'string' || msg.id === '') return send(socket, { type: 'error', body: 'msg needs an id' });
     const target = clients.get(msg.to);
     if (!store.save(msg, Boolean(target))) return; // id already seen: a resend, deliver nothing twice
+    onMessage();
     if (target) send(target, msg); // offline: it stays in the store until they log in
   }
 
@@ -60,9 +62,18 @@ function createChat({ codec = jsonCodec, store = memoryStore() } = {}) {
       } catch {
         return send(socket, { type: 'error', body: 'could not decode message' });
       }
-      if (msg.type === 'login') name = handleLogin(socket, msg, name);
-      else if (msg.type === 'msg') handleMsg(socket, msg, name);
-      else send(socket, { type: 'error', body: `unknown type: ${msg.type}` });
+      // Whatever goes wrong while handling this one message (a store that throws, a
+      // malformed message) must never crash the server or reach other clients.
+      try {
+        if (msg.type === 'login') name = handleLogin(socket, msg, name);
+        else if (msg.type === 'msg') handleMsg(socket, msg, name);
+        else send(socket, { type: 'error', body: `unknown type: ${msg.type}` });
+      } catch (err) {
+        console.error('error while handling a message:', err.message);
+        try {
+          send(socket, { type: 'error', body: 'server could not handle that message' });
+        } catch {} // the socket may already be gone
+      }
     });
 
     socket.on('error', (err) => console.error('socket error:', err.message));
@@ -74,7 +85,7 @@ function createChat({ codec = jsonCodec, store = memoryStore() } = {}) {
     });
   }
 
-  return { handleConnection };
+  return { handleConnection, userCount: () => clients.size };
 }
 
 module.exports = { createChat };

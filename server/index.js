@@ -3,18 +3,33 @@ const http = require('node:http');
 const os = require('node:os');
 const { WebSocketServer } = require('ws');
 const { createChat } = require('./chat.js');
+const { startHeartbeat } = require('./heartbeat.js');
+const { createMetrics, metricsPage } = require('./metrics.js');
 
 // `hooks` can replace the codec and store (see contracts.js); the defaults are used otherwise.
-function start(port, hooks) {
-  const { handleConnection } = createChat(hooks);
+// `heartbeatMs` is how often silent clients are checked (5 s drops a dead phone within about 10 s).
+function start(port, hooks, heartbeatMs = 5000) {
+  let wss; // the metrics below read it once the server is running
+  let chat;
+  const metrics = createMetrics({ connections: () => wss.clients.size, users: () => chat.userCount() });
+  chat = createChat({ ...hooks, onMessage: metrics.messageIn });
+
   const server = http.createServer((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('chat server running');
+    if (req.url === '/metrics.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(metrics.snapshot()));
+    } else if (req.url === '/metrics') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(metricsPage);
+    } else {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('chat server running');
+    }
   });
 
-  const wss = new WebSocketServer({ server });
-
-  wss.on('connection', handleConnection);
+  wss = new WebSocketServer({ server });
+  wss.on('connection', chat.handleConnection);
+  startHeartbeat(server, wss, heartbeatMs);
 
   return new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve(server)));
 }
