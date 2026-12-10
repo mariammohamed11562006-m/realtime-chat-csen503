@@ -15,9 +15,11 @@
   <section id="login">
     <h1>Log in</h1>
     <input id="name" placeholder="Your name" autocomplete="off">
+    <input id="acctPw" type="password" placeholder="Account password (8+ characters)" autocomplete="off" hidden>
     <label><input type="checkbox" id="encrypt"> Encrypt messages</label>
     <input id="pass" type="password" placeholder="Shared passphrase" autocomplete="off" hidden>
     <button id="loginBtn">Log in</button>
+    <button id="regBtn" hidden>Register</button>
     <div id="loginMsg"></div>
   </section>
 
