@@ -189,12 +189,35 @@ function flush(force) {
   }
 }
 
+// Adds every stored message that this phone does not have yet (sent or received, any device).
+function mergeHistory(all) {
+  const touched = new Set();
+  for (const m of all) {
+    if (m.type !== 'msg') continue;
+    const mine = m.from === me;
+    const peer = mine ? m.to : m.from;
+    if (!state.convs[peer]) state.convs[peer] = [];
+    if (state.convs[peer].some((x) => x.id === m.id)) continue;
+    if (!mine) state.seen[m.id] = true;
+    let body = String(m.body);
+    if (cipher) {
+      try { body = cipher.decrypt(body); } catch (e) { body = '[cannot decrypt]'; }
+    }
+    state.convs[peer].push({ id: m.id, from: m.from, to: m.to, ts: m.ts, body, status: mine ? 'sent' : undefined });
+    touched.add(peer);
+  }
+  for (const peer of touched) state.convs[peer].sort((x, y) => x.ts - y.ts);
+  if (touched.size) { save(); renderChats(); renderLog(); }
+}
+
 function onFrame(data) {
   let m;
   try { m = codec.decode(data); } catch (e) { return; }
   if (!m || typeof m !== 'object') return;
 
   if (m.type === 'ack') {
+    // Login accepted: ask for the full history, so a new device shows every old message too.
+    if (m.ackId === 'login-' + me) sendFrame({ type: 'history', id: uuid(), from: me, ts: Date.now() });
     for (const list of Object.values(state.convs)) {
       const mine = list.find((x) => x.id === m.ackId);
       if (mine) mine.status = 'sent';
@@ -218,6 +241,10 @@ function onFrame(data) {
     else state.unread[peer] = (state.unread[peer] || 0) + 1;
     save();
     renderChats();
+  } else if (m.type === 'history') {
+    let all = [];
+    try { all = JSON.parse(m.body); } catch (e) { return; }
+    mergeHistory(all);
   } else if (m.type === 'error') {
     if (m.body === 'wrong name or password') return backToLogin('Wrong name or password.');
     sysLine('error: ' + (m.body || m.message || JSON.stringify(m)));

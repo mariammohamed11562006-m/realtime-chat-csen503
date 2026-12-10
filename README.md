@@ -24,7 +24,7 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 - `tests/`: automated tests (`npm test`)
 - `tools/`: benchmarks and the mock server
 - `docs/`: design notes (`scalability.md`, `encryption.md`)
-- `report.pdf`: the 2-page report (protocols, features, three performance metrics). Rebuild it after editing `docs/make-report.py`: `python docs/make-report.py`. `docs/phone-test-checklist.md` lists the checks to run on real phones.
+- `report.pdf`: the 3-page report (protocols, features, three performance metrics). Rebuild it after editing `docs/make-report.py`: `python docs/make-report.py`. `docs/phone-test-checklist.md` lists the checks to run on real phones.
 
 
 ## Protocol 1: Plain JSON
