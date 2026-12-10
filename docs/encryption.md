@@ -57,7 +57,7 @@ End-to-end latency through the real server, 2 clients, 200 numbered messages per
 - On the laptop the extra latency of encryption is about 0.01 ms, so encryption has almost no visible cost for chat messages.
 
 ### Table 2: latency near vs far from the hotspot (real phones)
-NOT MEASURED YET. To do: 30 messages near and 30 messages far, describe the distance and the walls in between, record send-to-receive time (browser console time stamps or the metrics page), and add the table, then 3 to 4 sentences explaining the numbers.
+Optional extra measurement, not one of the three metrics reported in `report.pdf` (those are scalability, protocol 1 versus 2, and encrypted versus plain). Not taken yet. To do it: 30 messages near and 30 messages far, describe the distance and the walls in between, record send-to-receive time (browser console time stamps or the metrics page), and add the table, then 3 to 4 sentences explaining the numbers.
 
 | position | distance / walls | messages | mean (ms) | median (ms) | 95th pct (ms) |
 |---|---|---|---|---|---|

@@ -51,7 +51,7 @@ line three
 2. Encryption: on every phone tick "Encrypt messages" and type the same passphrase (login takes a second longer). Chat normally.
 3. To show the server sees only ciphertext: restart the server with `$env:LOG_MESSAGES="1"` and show the printed `body` values.
 
-## Check 7: near versus far measurement (the missing metric)
+## Check 7 (optional): near versus far measurement
 1. Phone A and phone B near the hotspot: send 30 numbered messages, record send-to-receive times (browser console timestamps or the metrics page).
 2. Move phone B far away or behind walls and repeat 30 messages.
 3. Fill the table in `docs/encryption.md` (Table 2) with distance, walls, mean, median and 95th percentile.
