@@ -13,10 +13,24 @@ function uuid() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-// Codec: the only place that knows the wire format (swap here for protocol 2).
+// Codec: the only place that knows the wire format. The server says which protocol it
+// runs (/config.json): 1 = plain JSON, 2 = 8-digit UTF-8 byte length + JSON.
+let proto = 1;
+let needPw = false; // true when the server has accounts on
+let accountPw = ''; // kept in memory only, to log in again after a reconnect
+const utf8Length = (t) => new TextEncoder().encode(t).length;
 const codec = {
-  encode: (msg) => JSON.stringify(msg),
-  decode: (data) => JSON.parse(data),
+  encode: (msg) => {
+    const t = JSON.stringify(msg);
+    return proto === 2 ? String(utf8Length(t)).padStart(8, '0') + t : t;
+  },
+  decode: (data) => {
+    if (proto !== 2) return JSON.parse(data);
+    if (typeof data !== 'string' || !/^\d{8}/.test(data)) throw new Error('bad prefix');
+    const payload = data.slice(8);
+    if (utf8Length(payload) !== Number(data.slice(0, 8))) throw new Error('length mismatch');
+    return JSON.parse(payload);
+  },
 };
 
 function serverUrl() {
@@ -124,6 +138,16 @@ function sendFrame(obj) {
   if (isOpen()) socket.send(codec.encode(obj));
 }
 
+// The server refused our login: stop reconnecting and show the login form again.
+function backToLogin(text) {
+  clearTimeout(reconnectTimer);
+  if (socket) { const s = socket; socket = null; s.close(); }
+  $('app').hidden = true;
+  $('login').hidden = false;
+  $('loginBtn').disabled = false;
+  $('loginMsg').textContent = text;
+}
+
 function connect() {
   clearTimeout(reconnectTimer);
   setStatus(false, 'connecting…');
@@ -133,7 +157,7 @@ function connect() {
     if (socket !== s) return;
     retry = 0;
     setStatus(true, 'online');
-    sendFrame({ type: 'login', id: 'login-' + me, from: me, ts: Date.now() });
+    sendFrame({ type: 'login', id: 'login-' + me, from: me, ts: Date.now(), body: needPw ? accountPw : undefined });
     flush(true);
   };
   s.onmessage = (e) => onFrame(e.data);
@@ -195,6 +219,7 @@ function onFrame(data) {
     save();
     renderChats();
   } else if (m.type === 'error') {
+    if (m.body === 'wrong name or password') return backToLogin('Wrong name or password.');
     sysLine('error: ' + (m.body || m.message || JSON.stringify(m)));
   }
 }
@@ -229,12 +254,17 @@ function startApp(name, nextCipher) {
   renderChats();
   if (state.current) openChat(state.current);
   connect();
-  setInterval(() => flush(false), 2000); // retry unacked msgs (half-dead sockets)
+  if (!flushTimer) flushTimer = setInterval(() => flush(false), 2000); // retry unacked msgs (half-dead sockets)
 }
+let flushTimer = null;
 
 async function onLogin() {
   const n = $('name').value.trim();
   if (!n) return;
+  if (needPw) {
+    accountPw = $('acctPw').value;
+    if (accountPw === '') { $('loginMsg').textContent = 'Type your account password.'; return; }
+  }
   let c = null;
   if ($('encrypt').checked) {
     const pass = $('pass').value;
@@ -254,6 +284,21 @@ async function onLogin() {
   startApp(n, c);
 }
 $('loginBtn').onclick = onLogin;
+// Create the account on its own short connection, then the user presses Log in.
+$('regBtn').onclick = () => {
+  const n = $('name').value.trim();
+  const pw = $('acctPw').value;
+  if (!n || !pw) { $('loginMsg').textContent = 'Type a name and a password.'; return; }
+  const s = new WebSocket(serverUrl());
+  s.onopen = () => s.send(codec.encode({ type: 'register', id: 'reg-' + n, from: n, ts: Date.now(), body: pw }));
+  s.onmessage = (e) => {
+    let m = null;
+    try { m = codec.decode(e.data); } catch (err) { /* ignore */ }
+    $('loginMsg').textContent = m && m.type === 'ack' ? 'Registered. Now press Log in.' : (m && m.body) || 'Could not register.';
+    s.close();
+  };
+  s.onerror = () => { $('loginMsg').textContent = 'Could not reach the server.'; };
+};
 $('pass').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
 $('encrypt').onchange = () => { $('pass').hidden = !$('encrypt').checked; };
 $('name').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
@@ -272,3 +317,12 @@ if (saved) $('name').value = saved;
 try {
   if (localStorage.getItem('chat-encrypt') === '1') { $('encrypt').checked = true; $('pass').hidden = false; }
 } catch (e) { /* ignore */ }
+
+// Ask the server how to talk to it (protocol, accounts). Without an answer (for example the
+// page opened from a file for the mock server) the defaults stay: protocol 1, no password.
+fetch('/config.json').then((r) => r.json()).then((cfg) => {
+  proto = cfg.protocol === 2 ? 2 : 1;
+  needPw = Boolean(cfg.auth);
+  $('acctPw').hidden = !needPw;
+  $('regBtn').hidden = !needPw;
+}).catch(() => {});

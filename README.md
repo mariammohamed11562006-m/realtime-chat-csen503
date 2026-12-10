@@ -9,6 +9,9 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 - `npm start` (server listens on port 3000 and prints the laptop's address)
 - `npm test`
 - Protocol 2 (length-prefixed JSON) instead of the default protocol 1 (plain JSON): PowerShell `$env:PROTOCOL="2"; npm start`. The server prints which protocol it runs. Clients must speak the same protocol, so switching needs a server restart.
+- Save messages to disk so they survive a server restart (`data/chat.sqlite`): `$env:PERSIST="1"; npm start`
+- Accounts (registration with a password, stored salted and hashed in the same database file): `$env:AUTH="1"; npm start`. The phone page then shows a password field and a Register button. Switches combine, for example `$env:PROTOCOL="2"; $env:PERSIST="1"; $env:AUTH="1"; npm start`. `DB_FILE` picks another database file.
+- The phone page asks the server (`/config.json`) which protocol is running and whether passwords are needed, so phones need no settings.
 - Scalability benchmark (latency and throughput with 1 to 32 clients, about 2 minutes): `node tools/scalability-bench.js`. Results and method: `docs/scalability.md`.
 - Phones open `http://<laptop-ip>:3000`. Windows Firewall must allow Node.js.
 - Live server metrics (active connections, messages per second, totals): `http://<laptop-ip>:3000/metrics`
