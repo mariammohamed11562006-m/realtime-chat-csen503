@@ -5,8 +5,11 @@ const assert = require('node:assert');
 const { start } = require('../server/index.js');
 const { json, pause, waitFor, connect, numbers, acks, range } = require('./helpers.js');
 
-// Add protocol 2's codec here once it is merged, and every test below runs on it too.
-const protocols = { 'protocol 1 (JSON)': json };
+// Every test below runs once per protocol in this list.
+const protocols = {
+  'protocol 1 (JSON)': json,
+  'protocol 2 (length-prefixed JSON)': require('../server/protocols/lengthPrefixedJson.js'),
+};
 
 const sorted = (nums) => [...nums].sort((x, y) => x - y);
 

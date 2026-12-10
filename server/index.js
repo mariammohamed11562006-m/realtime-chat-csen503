@@ -36,8 +36,12 @@ function start(port, hooks, heartbeatMs = 5000) {
 
 // Run only when started directly (npm start), not when a test imports this file.
 if (require.main === module) {
-  start(3000).then(() => {
-    console.log('Listening on port 3000. Phones open:');
+  // PROTOCOL=2 runs the whole chat on protocol 2 (8-digit length prefix + JSON).
+  // The default is protocol 1 (plain JSON). Switching needs a restart.
+  const protocol = process.env.PROTOCOL === '2' ? 2 : 1;
+  const hooks = protocol === 2 ? { codec: require('./protocols/lengthPrefixedJson.js') } : undefined;
+  start(3000, hooks).then(() => {
+    console.log(`Listening on port 3000 with protocol ${protocol}. Phones open:`);
     for (const list of Object.values(os.networkInterfaces())) {
       for (const a of list) if (a.family === 'IPv4' && !a.internal) console.log(`  http://${a.address}:3000`);
     }

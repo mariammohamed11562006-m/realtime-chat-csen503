@@ -22,7 +22,12 @@ function connect(port, name, codec = json) {
   return new Promise((resolve) => {
     ws.on('open', () => ws.send(codec.encode({ type: 'login', from: name, id: `login-${name}` })));
     ws.once('message', () => {
-      ws.on('message', (d) => inbox.push(codec.decode(d.toString())));
+      ws.on('message', (d) => {
+        const m = codec.decode(d.toString());
+        inbox.push(m);
+        // Like the real client: acknowledge every message received, so the server can mark it delivered.
+        if (m.type === 'msg') ws.send(codec.encode({ type: 'ack', id: `ack-${m.id}`, from: name, to: m.from, ts: Date.now(), ackId: m.id }));
+      });
       resolve({
         ws,
         inbox,
