@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
-const codec = require("./lengthPrefixedJson");
+const codec = require("../server/protocols/lengthPrefixedJson");
 
 const messageTypes = [
     { type: "msg", id: "123", from: "Youssef", to: "Ahmed", ts: 123456, body: "Hello" },
