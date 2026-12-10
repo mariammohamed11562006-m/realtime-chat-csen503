@@ -22,6 +22,13 @@ function memoryStore() {
       const e = all.get(id);
       if (e) e.delivered = true;
     },
+    // Like markDelivered, but only when `user` is the recipient of that message.
+    acknowledge(user, id) {
+      const e = all.get(id);
+      if (!e || e.msg.to !== user) return false;
+      e.delivered = true;
+      return true;
+    },
   };
 }
 

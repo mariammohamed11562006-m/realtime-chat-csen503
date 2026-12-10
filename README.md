@@ -8,6 +8,7 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 - `npm install` (downloads the libraries listed in `package.json`)
 - `npm start` (server listens on port 3000 and prints the laptop's address)
 - `npm test`
+- Protocol 2 (length-prefixed JSON) instead of the default protocol 1 (plain JSON): PowerShell `$env:PROTOCOL="2"; npm start`. The server prints which protocol it runs. Clients must speak the same protocol, so switching needs a server restart.
 - Scalability benchmark (latency and throughput with 1 to 32 clients, about 2 minutes): `node tools/scalability-bench.js`. Results and method: `docs/scalability.md`.
 - Phones open `http://<laptop-ip>:3000`. Windows Firewall must allow Node.js.
 - Live server metrics (active connections, messages per second, totals): `http://<laptop-ip>:3000/metrics`
@@ -15,10 +16,11 @@ One laptop runs the server. Each team member's phone is a client (a mobile web p
 
 ## Folders
 - `server/`: WebSocket server. Users log in with a name and messages are routed to the `to` user. `contracts.js` describes the two hooks other roles implement: the message codec (role 2) and the message store (role 4). `defaults.js` has simple built-in versions of both. `heartbeat.js` pings every client every 5 s and drops any that stay silent (a phone in airplane mode is dropped within about 10 s). `metrics.js` produces the live statistics.
-- `client/`: phone web page (empty for now)
-- `tests/`: automated tests
-- `tools/`: load-test client and mock server (empty for now)
-- `docs/`: reference documents and design notes (empty for now)
+  - Message types the server handles: `login`, `msg`, `ack` (a client acknowledges a message it received, and only then is it marked delivered; anything unacknowledged is sent again at the next login), `history` (replies with the user's full history as a JSON list in `body`) and `register` (only when a password checker is plugged in, see `Authenticator` in `contracts.js`; then `login` must also carry the password in `body`).
+- `client/`: phone web page, served by the server
+- `tests/`: automated tests (`npm test`)
+- `tools/`: benchmarks and the mock server
+- `docs/`: design notes (`scalability.md`, `encryption.md`)
 
 ## Protocol 2: Length-Prefixed JSON
 

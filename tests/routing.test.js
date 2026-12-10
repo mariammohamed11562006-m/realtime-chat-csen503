@@ -97,7 +97,7 @@ test('the codec and store hooks are called through their contracts', async () =>
 
   a.ws.send(msg('a', 'b', 'h1', 'hi'));
   await pause(100);
-  assert.deepStrictEqual(saved, [['h1', true]]); // the fake store saw it
+  assert.deepStrictEqual(saved, [['h1', false]]); // the fake store saw it (saved undelivered until the recipient acks)
   assert.strictEqual(JSON.parse(b.inbox[0]).via, 'fake codec'); // the fake codec decoded it
   close();
 });
