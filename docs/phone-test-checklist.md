@@ -46,10 +46,20 @@ line three
 4. The offline phone logs in: it receives the message. Wrong password: it must show "Wrong name or password."
 5. Note: with these switches every phone needs an account.
 
-## Check 6: protocol 2 and encryption
-1. Restart with `$env:PROTOCOL="2"; npm start`. Phones reload and chat normally; nothing to set on the phones.
-2. Encryption: on every phone tick "Encrypt messages" and type the same passphrase (login takes a second longer). Chat normally.
-3. To show the server sees only ciphertext: restart the server with `$env:LOG_MESSAGES="1"` and show the printed `body` values.
+## Check 6: protocol 2
+1. Restart with `$env:PROTOCOL="2"; npm start`. The banner says "protocol 2". Phones reload and log in again; nothing to set on the phones.
+2. Repeat checks 1 to 4. Expected: the same results as on protocol 1.
+
+## Check 6b: encryption (graded: 3 points)
+Three people or devices: phone 1, phone 2, and a third client (the laptop browser at `http://localhost:3000`).
+1. Restart the server with logging on: `$env:LOG_MESSAGES="1"; npm start`. Keep the terminal visible.
+2. Phone 1 and phone 2: reload, tick "Encrypt messages", type the same passphrase, log in (it takes about a second longer). The name shows a lock.
+3. Phone 1 sends phone 2: `Hello secret 123`.
+   - Expected on phone 2: the text `Hello secret 123`.
+   - Expected in the server terminal: a `received:` line whose `body` is unreadable base64 text. The words `Hello secret 123` must not appear anywhere in the log.
+4. Phone 1 sends the special-character message from check 1. Expected: identical on phone 2, and only ciphertext in the server log.
+5. The third client logs in with "Encrypt messages" ticked but a different passphrase, and receives one message from phone 1. Expected: it shows `[cannot decrypt]`, not garbage and not plain text.
+6. Be ready to say, for the TA: the key is derived on each phone from the shared passphrase (PBKDF2-HMAC-SHA256, 100000 iterations), so it never passes through the server; the algorithm is AES-256-GCM from the `@noble/ciphers` library (details in `docs/encryption.md`).
 
 ## Check 7 (optional): near versus far measurement
 1. Phone A and phone B near the hotspot: send 30 numbered messages, record send-to-receive times (browser console timestamps or the metrics page).
